@@ -113,7 +113,7 @@ public final class DatabaseReader: @unchecked Sendable {
     }
 
     /// Get messages for a chat, optionally filtered by time.
-    public func messages(chatId: Int64? = nil, since: Date? = nil, limit: Int = 50) throws -> [Message] {
+    public func messages(chatId: Int64? = nil, since: Date? = nil, until: Date? = nil, limit: Int? = 50) throws -> [Message] {
         var conditions: [String] = []
         var bindings: [SQLValue] = []
 
@@ -126,8 +126,13 @@ public final class DatabaseReader: @unchecked Sendable {
             conditions.append("m.sentAt >= ?")
             bindings.append(.int64(Int64(since.timeIntervalSince1970)))
         }
+        if let until {
+            conditions.append("m.sentAt <= ?")
+            bindings.append(.int64(Int64(until.timeIntervalSince1970)))
+        }
 
         let where_ = conditions.isEmpty ? "" : "WHERE " + conditions.joined(separator: " AND ")
+        let limitClause = limit != nil ? "LIMIT ?" : ""
 
         let sql = """
             SELECT m.logId, m.chatId, m.authorId,
@@ -137,9 +142,11 @@ public final class DatabaseReader: @unchecked Sendable {
             LEFT JOIN NTUser u ON m.authorId = u.userId AND u.linkId = 0
             \(where_)
             ORDER BY m.sentAt DESC
-            LIMIT ?
+            \(limitClause)
             """
-        bindings.append(.int(limit))
+        if let limit {
+            bindings.append(.int(limit))
+        }
 
         let myUserId = try self.myUserId()
         return try query(sql, bind: bindings) { row in
