@@ -14,11 +14,17 @@ struct MessagesCommand: ParsableCommand {
     @Option(name: .long, help: "Filter by chat ID")
     var chatId: Int64?
 
-    @Option(name: .long, help: "Show messages since (e.g. 1h, 24h, 7d)")
+    @Option(name: .long, help: "Start date/time (e.g. 2025-03-01, 2025-03-01T09:00:00, or 7d/24h)")
     var since: String?
+
+    @Option(name: .long, help: "End date/time (e.g. 2025-03-31, 2025-03-31T23:59:59)")
+    var until: String?
 
     @Option(name: .long, help: "Maximum number of messages")
     var limit: Int = 50
+
+    @Flag(name: .long, help: "Fetch all messages in the given date range (ignores --limit)")
+    var noLimit = false
 
     @Flag(name: .long, help: "Output as JSON")
     var json = false
@@ -49,8 +55,10 @@ struct MessagesCommand: ParsableCommand {
             }
         }
 
-        let sinceDate = since.flatMap { parseDuration($0) }
-        let messages = try reader.messages(chatId: resolvedChatId, since: sinceDate, limit: limit)
+        let sinceDate = since.flatMap { parseDateOrDuration($0) }
+        let untilDate = until.flatMap { parseDate($0) }
+        let effectiveLimit: Int? = noLimit ? nil : limit
+        let messages = try reader.messages(chatId: resolvedChatId, since: sinceDate, until: untilDate, limit: effectiveLimit)
 
         if json {
             let items = messages.map { msg -> [String: Any] in
@@ -80,6 +88,23 @@ struct MessagesCommand: ParsableCommand {
             }
         }
     }
+}
+
+func parseDateOrDuration(_ str: String) -> Date? {
+    return parseDate(str) ?? parseDuration(str)
+}
+
+func parseDate(_ str: String) -> Date? {
+    let trimmed = str.trimmingCharacters(in: .whitespaces)
+    let formats = ["yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy-MM-dd"]
+    for format in formats {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = format
+        if format == "yyyy-MM-dd" { f.timeZone = TimeZone.current }
+        if let date = f.date(from: trimmed) { return date }
+    }
+    return nil
 }
 
 func parseDuration(_ str: String) -> Date? {
